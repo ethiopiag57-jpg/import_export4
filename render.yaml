@@ -1,0 +1,56 @@
+services:
+  - type: web
+    name: tdocs-backend
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: "./build.sh"
+    startCommand: "gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120"
+    healthCheckPath: /api/v1/schema
+    envVars:
+      - key: DJANGO_SETTINGS_MODULE
+        value: config.settings.prod
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: FIELD_ENCRYPTION_KEY
+        sync: false
+      - key: DJANGO_ALLOWED_HOSTS
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: CSRF_TRUSTED_ORIGINS
+        sync: false
+      - key: DB_NAME
+        fromDatabase:
+          name: tdocs-db
+          property: database
+      - key: DB_USER
+        fromDatabase:
+          name: tdocs-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: tdocs-db
+          property: password
+      - key: DB_HOST
+        fromDatabase:
+          name: tdocs-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: tdocs-db
+          property: port
+      - key: SECURE_SSL_REDIRECT
+        value: "True"
+      - key: SESSION_COOKIE_SECURE
+        value: "True"
+      - key: CSRF_COOKIE_SECURE
+        value: "True"
+
+databases:
+  - name: tdocs-db
+    plan: free
+    databaseName: tdocs
+    user: tdocs

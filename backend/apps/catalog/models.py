@@ -25,6 +25,11 @@ class Product(CompanyScopedModel):
     avg_daily_use = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("0"), validators=[MinValueValidator(0)])
     lead_time_days = models.PositiveIntegerField(default=0)
     safety_stock = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("0"), validators=[MinValueValidator(0)])
+    # Section 03: Extended catalogue fields
+    country_of_origin = models.CharField(max_length=2, blank=True)
+    package_dimensions = models.CharField(max_length=120, blank=True)
+    moq = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("1"), validators=[MinValueValidator(0)])
+    certificates_notes = models.TextField(blank=True)
     photo_key = models.CharField(max_length=255, blank=True)
     is_active = models.BooleanField(default=True)
 
@@ -82,3 +87,31 @@ class CatalogueSendLog(CompanyScopedModel):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class HSCode(CompanyScopedModel):
+    """HS code classification with verification & change history."""
+
+    code = models.CharField(max_length=20, db_index=True)
+    description = models.TextField()
+    chapter = models.CharField(max_length=4, blank=True, db_index=True)
+    heading = models.CharField(max_length=6, blank=True)
+    country_code = models.CharField(max_length=2, blank=True, default="ET")
+    tariff_notes = models.TextField(blank=True)
+    classification_notes = models.TextField(blank=True)
+    required_certificates = models.JSONField(default=list, blank=True)
+    permit_requirements = models.TextField(blank=True)
+    ai_suggested = models.BooleanField(default=False)
+    verified = models.BooleanField(default=False)
+    verified_by = models.ForeignKey("accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="verified_hs_codes")
+    verified_at = models.DateTimeField(null=True, blank=True)
+    history = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["code"]
+        constraints = [
+            models.UniqueConstraint(fields=["company", "code", "country_code"], name="uniq_hs_company_code_country"),
+        ]
+
+    def __str__(self):
+        return f"{self.code} ({self.country_code})"

@@ -9,6 +9,10 @@ from apps.core.models import CompanyScopedModel
 class Warehouse(CompanyScopedModel):
     code = models.CharField(max_length=32)
     name = models.CharField(max_length=255)
+    branch = models.ForeignKey("accounts.CompanyBranch", on_delete=models.SET_NULL, null=True, blank=True, related_name="linked_warehouses")
+    manager = models.ForeignKey("accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="managed_warehouses")
+    phone = models.CharField(max_length=64, blank=True)
+    capacity_cbm = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"), validators=[MinValueValidator(0)])
     location = models.CharField(max_length=255, blank=True)
     is_active = models.BooleanField(default=True)
 
@@ -20,6 +24,35 @@ class Warehouse(CompanyScopedModel):
 
     def __str__(self):
         return f"{self.code} - {self.name}"
+
+
+class WarehouseLocation(CompanyScopedModel):
+    """Hierarchical storage locations: Zone -> Rack -> Shelf -> Bin / Dispatch."""
+
+    class LocationType(models.TextChoices):
+        ZONE = "zone", "Zone"
+        RACK = "rack", "Rack"
+        SHELF = "shelf", "Shelf"
+        BIN = "bin", "Bin"
+        DISPATCH = "dispatch", "Dispatch Area"
+        QUARANTINE = "quarantine", "Damaged / Quarantine"
+
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.CASCADE, related_name="locations")
+    parent = models.ForeignKey("self", on_delete=models.CASCADE, null=True, blank=True, related_name="children")
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=120)
+    location_type = models.CharField(max_length=20, choices=LocationType.choices, default=LocationType.ZONE)
+    capacity_cbm = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"), validators=[MinValueValidator(0)])
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["warehouse", "code"]
+        constraints = [
+            models.UniqueConstraint(fields=["warehouse", "code"], name="uniq_wh_location_code"),
+        ]
+
+    def __str__(self):
+        return f"{self.warehouse.code}/{self.code} ({self.location_type})"
 
 
 class Lot(CompanyScopedModel):

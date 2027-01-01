@@ -2,6 +2,7 @@ import csv
 import io
 from datetime import timedelta
 from decimal import Decimal
+from django.core.cache import cache
 from django.db.models import Count, Q, Sum
 from django.http import HttpResponse
 from django.utils import timezone
@@ -30,6 +31,11 @@ def dashboard_view(request):
     company, _membership = ensure_company_context(request)
     if not company:
         return Response({"detail": "No company assigned."}, status=403)
+    cache_key = f"dashboard:{company.id}"
+    if request.query_params.get("refresh") != "1":
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
     today = timezone.now().date()
     in_30 = today + timedelta(days=30)
 
@@ -40,16 +46,20 @@ def dashboard_view(request):
     shipments_by_status = list(
         Shipment.objects.filter(company=company).values("status").annotate(count=Count("id")).order_by("status")
     )
-    active_shipments = Shipment.objects.filter(company=company).exclude(status__in=["delivered", "closed"]).count()
+    active_shipments = sum(
+        row["count"] for row in shipments_by_status if row["status"] not in ("delivered", "closed")
+    )
     open_tenders = Tender.objects.filter(company=company, status__in=["identified", "preparing", "submitted"]).count()
     open_tasks = Task.objects.filter(company=company, status__in=["open", "in_progress", "escalated"]).count()
 
-    # Receivables calculation (single aggregated query)
+    # Receivables calculation (single aggregated query with minimal columns)
     total_invoiced = Decimal("0.00")
     total_paid = Decimal("0.00")
     overdue_receivables = Decimal("0.00")
-    issued_invoices = CommercialInvoice.objects.filter(company=company, status="issued").annotate(
-        paid_sum=Sum("allocations__amount", filter=Q(allocations__payment__status=Payment.Status.APPROVED))
+    issued_invoices = (
+        CommercialInvoice.objects.filter(company=company, status="issued")
+        .only("id", "grand_total", "due_date", "invoice_date")
+        .annotate(paid_sum=Sum("allocations__amount", filter=Q(allocations__payment__status=Payment.Status.APPROVED)))
     )
     for inv in issued_invoices:
         paid = inv.paid_sum or Decimal("0")
@@ -67,7 +77,9 @@ def dashboard_view(request):
             "latest_ship_date": str(lc.latest_ship_date) if lc.latest_ship_date else None,
             "days_left": (lc.expiry_date - today).days,
         }
-        for lc in LetterOfCredit.objects.filter(company=company, status__in=["open", "amended"], expiry_date__lte=in_30).order_by("expiry_date")[:10]
+        for lc in LetterOfCredit.objects.filter(company=company, status__in=["open", "amended"], expiry_date__lte=in_30)
+        .only("id", "number", "expiry_date", "latest_ship_date")
+        .order_by("expiry_date")[:10]
     ]
 
     licence_alerts = [
@@ -78,20 +90,26 @@ def dashboard_view(request):
             "licence_expiry": str(p.licence_expiry),
             "days_left": (p.licence_expiry - today).days,
         }
-        for p in Partner.objects.filter(company=company, licence_expiry__isnull=False, licence_expiry__lte=today + timedelta(days=60)).order_by("licence_expiry")[:10]
+        for p in Partner.objects.filter(company=company, licence_expiry__isnull=False, licence_expiry__lte=today + timedelta(days=60))
+        .only("id", "name", "partner_type", "licence_expiry")
+        .order_by("licence_expiry")[:10]
     ]
 
     upcoming_tenders = [
         {"id": str(t.id), "reference": t.reference, "title": t.title, "closing_at": t.closing_at.isoformat()}
-        for t in Tender.objects.filter(company=company, status__in=["identified", "preparing"], closing_at__gte=timezone.now()).order_by("closing_at")[:5]
+        for t in Tender.objects.filter(company=company, status__in=["identified", "preparing"], closing_at__gte=timezone.now())
+        .only("id", "reference", "title", "closing_at")
+        .order_by("closing_at")[:5]
     ]
 
     recent_orders = [
         {"id": str(o.id), "number": o.number, "buyer": o.buyer_name_snapshot, "currency": o.currency, "grand_total": str(o.grand_total), "status": o.status, "date": str(o.date)}
-        for o in SalesOrder.objects.filter(company=company).order_by("-created_at")[:6]
+        for o in SalesOrder.objects.filter(company=company)
+        .only("id", "number", "buyer_name_snapshot", "currency", "grand_total", "status", "date")
+        .order_by("-created_at")[:6]
     ]
 
-    return Response({
+    payload = {
         "kpis": {
             "quotations": quotations_count,
             "proformas": proformas_count,
@@ -110,7 +128,9 @@ def dashboard_view(request):
         "licence_alerts": licence_alerts,
         "upcoming_tenders": upcoming_tenders,
         "recent_orders": recent_orders,
-    })
+    }
+    cache.set(cache_key, payload, timeout=15)
+    return Response(payload)
 
 
 def _export_rows(name: str, headers: list[str], rows: list[list], fmt: str):
@@ -212,21 +232,21 @@ def global_search_view(request):
         return Response({"results": []})
 
     results = []
-    for p in Partner.objects.filter(company=company).filter(Q(name__icontains=q) | Q(tax_id__icontains=q))[:5]:
+    for p in Partner.objects.filter(company=company).filter(Q(name__icontains=q) | Q(tax_id__icontains=q)).only("name", "partner_type", "country")[:5]:
         results.append({"type": "Partner", "title": p.name, "subtitle": f"{p.partner_type.upper()} · {p.country}", "href": "/partners"})
-    for prod in Product.objects.filter(company=company).filter(Q(sku__icontains=q) | Q(name__icontains=q) | Q(hs_code__icontains=q))[:5]:
+    for prod in Product.objects.filter(company=company).filter(Q(sku__icontains=q) | Q(name__icontains=q) | Q(hs_code__icontains=q)).only("sku", "name", "hs_code")[:5]:
         results.append({"type": "Product", "title": f"{prod.sku} — {prod.name}", "subtitle": f"HS {prod.hs_code or '—'}", "href": "/products"})
-    for qt in Quotation.objects.filter(company=company).filter(Q(number__icontains=q) | Q(buyer_name_snapshot__icontains=q))[:4]:
+    for qt in Quotation.objects.filter(company=company).filter(Q(number__icontains=q) | Q(buyer_name_snapshot__icontains=q)).only("number", "buyer_name_snapshot", "currency", "grand_total")[:4]:
         results.append({"type": "Quotation", "title": qt.number, "subtitle": f"{qt.buyer_name_snapshot} · {qt.currency} {qt.grand_total}", "href": "/sales/quotations"})
-    for pi in Proforma.objects.filter(company=company).filter(Q(number__icontains=q) | Q(buyer_name_snapshot__icontains=q))[:4]:
+    for pi in Proforma.objects.filter(company=company).filter(Q(number__icontains=q) | Q(buyer_name_snapshot__icontains=q)).only("number", "buyer_name_snapshot", "currency", "grand_total")[:4]:
         results.append({"type": "Proforma", "title": pi.number, "subtitle": f"{pi.buyer_name_snapshot} · {pi.currency} {pi.grand_total}", "href": "/sales/proformas"})
-    for so in SalesOrder.objects.filter(company=company).filter(Q(number__icontains=q) | Q(buyer_name_snapshot__icontains=q))[:4]:
+    for so in SalesOrder.objects.filter(company=company).filter(Q(number__icontains=q) | Q(buyer_name_snapshot__icontains=q)).only("number", "buyer_name_snapshot", "currency", "grand_total")[:4]:
         results.append({"type": "Sales Order", "title": so.number, "subtitle": f"{so.buyer_name_snapshot} · {so.currency} {so.grand_total}", "href": "/sales/orders"})
-    for shp in Shipment.objects.filter(company=company).filter(Q(number__icontains=q) | Q(vessel_or_flight__icontains=q) | Q(bl_or_awb_number__icontains=q))[:4]:
+    for shp in Shipment.objects.filter(company=company).filter(Q(number__icontains=q) | Q(vessel_or_flight__icontains=q) | Q(bl_or_awb_number__icontains=q)).only("id", "number", "port_of_loading", "port_of_discharge", "status")[:4]:
         results.append({"type": "Shipment", "title": shp.number, "subtitle": f"{shp.port_of_loading} → {shp.port_of_discharge} ({shp.status})", "href": f"/shipments/{shp.id}"})
-    for lc in LetterOfCredit.objects.filter(company=company, number__icontains=q)[:4]:
+    for lc in LetterOfCredit.objects.filter(company=company, number__icontains=q).only("number", "currency", "amount", "expiry_date")[:4]:
         results.append({"type": "LC", "title": lc.number, "subtitle": f"{lc.currency} {lc.amount} · Exp {lc.expiry_date}", "href": "/finance"})
-    for t in Tender.objects.filter(company=company).filter(Q(reference__icontains=q) | Q(title__icontains=q))[:4]:
+    for t in Tender.objects.filter(company=company).filter(Q(reference__icontains=q) | Q(title__icontains=q)).only("reference", "title")[:4]:
         results.append({"type": "Tender", "title": t.reference, "subtitle": t.title, "href": "/tenders"})
 
     return Response({"results": results[:20]})

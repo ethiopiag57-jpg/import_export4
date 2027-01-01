@@ -5,8 +5,10 @@ T Docs 2.0 is a modular Import–Export ERP built with **Django 5.2 LTS / Django
 > **Status:** Development implementation complete across all core modules. **Not production-ready** until PostgreSQL concurrency tests, staging security review, backup/restore drills, and accountant approval of tax/accounting rules are completed (see [AGENTS.md](./AGENTS.md)).
 
 ## Documentation
+- **[Complete Project Documentation (Single File)](docs/PROJECT_DOCUMENTATION.md)** — Everything in one file: architecture, database schema, API, frontend screens, workflows, env vars, testing, and runbook
 - [Project Management (PM) Documentation](docs/pm-documentation.md) — Scope, KPIs, RACI, full Epic/User Story backlog, 22-sprint roadmap, risk register, and go-live gate
 - [System Architecture](docs/architecture.md) — Module boundaries, security model, and invariants
+- [Database Schema](docs/database-schema.md) — All models, fields, constraints, ER diagram, and immutability rules
 - [API Reference](docs/api-reference.md) — `/api/v1/` endpoints, pagination, errors, and locking
 - [User Guide](docs/user-guide.md) — Export, import, inventory, accounting, and automation workflows
 - [Operational Runbook](docs/runbook.md) — Deploy, rollback, and backup/restore procedures

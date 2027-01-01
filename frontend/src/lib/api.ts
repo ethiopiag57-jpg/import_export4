@@ -76,13 +76,58 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
+const getCache = new Map<string, { expires: number; data: unknown }>();
+const inflightGets = new Map<string, Promise<unknown>>();
+
+export function clearApiCache() {
+  getCache.clear();
+}
+
+function getCachedOrFetch<T>(path: string, ttlMs = 15000): Promise<T> {
+  const key = path.replace(/^\//, "");
+  const now = Date.now();
+  const hit = getCache.get(key);
+  if (hit && hit.expires > now) {
+    return Promise.resolve(hit.data as T);
+  }
+  const existing = inflightGets.get(key);
+  if (existing) {
+    return existing as Promise<T>;
+  }
+  const p = request<T>(key)
+    .then((data) => {
+      getCache.set(key, { expires: Date.now() + ttlMs, data });
+      return data;
+    })
+    .finally(() => {
+      inflightGets.delete(key);
+    });
+  inflightGets.set(key, p);
+  return p;
+}
+
 export const api = {
-  get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: "POST", body: body instanceof FormData ? body : JSON.stringify(body ?? {}) }),
-  patch: <T>(path: string, body: unknown) =>
-    request<T>(path, { method: "PATCH", body: body instanceof FormData ? body : JSON.stringify(body) }),
-  del: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  get: <T>(path: string) => {
+    const key = path.replace(/^\//, "");
+    const existing = inflightGets.get(key);
+    if (existing) return existing as Promise<T>;
+    const p = request<T>(key).finally(() => inflightGets.delete(key));
+    inflightGets.set(key, p);
+    return p;
+  },
+  getCached: <T>(path: string, ttlMs = 15000) => getCachedOrFetch<T>(path, ttlMs),
+  post: <T>(path: string, body?: unknown) => {
+    clearApiCache();
+    return request<T>(path, { method: "POST", body: body instanceof FormData ? body : JSON.stringify(body ?? {}) });
+  },
+  patch: <T>(path: string, body: unknown) => {
+    clearApiCache();
+    return request<T>(path, { method: "PATCH", body: body instanceof FormData ? body : JSON.stringify(body) });
+  },
+  del: <T>(path: string) => {
+    clearApiCache();
+    return request<T>(path, { method: "DELETE" });
+  },
 };
 
 export function unwrapList<T>(data: PagedResponse<T> | T[]): T[] {

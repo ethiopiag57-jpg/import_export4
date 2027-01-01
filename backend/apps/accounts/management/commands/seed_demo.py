@@ -3,7 +3,15 @@ from decimal import Decimal
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from apps.accounts.models import Company, Membership, RoleChoices, User
+from apps.accounts.models import (
+    Company,
+    CompanyRegistration,
+    CompanySubscription,
+    Membership,
+    RoleChoices,
+    SubscriptionPlan,
+    User,
+)
 from apps.accounting.models import FiscalPeriod
 from apps.accounting.services import seed_default_coa
 from apps.automation.models import AutomationRule, Task
@@ -199,5 +207,72 @@ class Command(BaseCommand):
             company=company, name="Draft Sales Order Checklist on Approval",
             defaults={"trigger_event": "salesorder.approved", "action_type": "create_tasks", "is_enabled": True, "requires_human_approval": True},
         )
+
+        # Platform Super Admin, Subscription Plans, and Sample Pending Registration
+        super_user, su_created = User.objects.get_or_create(
+            email="superadmin@tdocs.local",
+            defaults={"name": "Platform Super Admin", "is_staff": True, "is_superuser": True, "is_active": True},
+        )
+        if su_created:
+            super_user.set_password("ChangeMe!2027")
+            super_user.save()
+        Membership.objects.get_or_create(
+            user=super_user,
+            defaults={"company": company, "role": RoleChoices.COMPANY_ADMIN, "is_active": True},
+        )
+
+        basic_plan, _ = SubscriptionPlan.objects.get_or_create(
+            code="basic",
+            defaults={
+                "name": "Basic",
+                "description": "Starter plan for single-branch traders",
+                "max_employees": 5,
+                "max_branches": 1,
+                "features": {"import": True, "export": True, "logistics": True, "reporting": True, "integrations": False},
+                "sort_order": 1,
+            },
+        )
+        pro_plan, _ = SubscriptionPlan.objects.get_or_create(
+            code="professional",
+            defaults={
+                "name": "Professional",
+                "description": "Multi-branch import/export & logistics",
+                "max_employees": 25,
+                "max_branches": 5,
+                "features": {"import": True, "export": True, "logistics": True, "reporting": True, "integrations": True},
+                "sort_order": 2,
+            },
+        )
+        SubscriptionPlan.objects.get_or_create(
+            code="enterprise",
+            defaults={
+                "name": "Enterprise",
+                "description": "Unlimited branches, employees, and custom integrations",
+                "max_employees": None,
+                "max_branches": None,
+                "features": {"import": True, "export": True, "logistics": True, "reporting": True, "integrations": True},
+                "sort_order": 3,
+            },
+        )
+        CompanySubscription.objects.get_or_create(
+            company=company,
+            defaults={"plan": pro_plan, "status": CompanySubscription.Status.ACTIVE, "starts_at": today},
+        )
+        if not CompanyRegistration.objects.exists():
+            CompanyRegistration.objects.create(
+                company_name="Ethio Spice Exports PLC",
+                registration_no="REG-ET-2027-091",
+                tin="0099112233",
+                trade_licence_no="TL-AA-2027-1190",
+                country="ET",
+                base_currency="ETB",
+                address="Merkato, Addis Ababa, Ethiopia",
+                company_email="contact@ethiospice.example",
+                company_phone="+251115550199",
+                admin_name="Dawit Bekele",
+                admin_email="dawit@ethiospice.example",
+                requested_plan=basic_plan,
+                status=CompanyRegistration.Status.PENDING,
+            )
 
         self.stdout.write(self.style.SUCCESS("Demo data seeded. Admin: admin@tdocs.local / ChangeMe!2027"))

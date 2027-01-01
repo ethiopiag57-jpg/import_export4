@@ -36,7 +36,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     api
-      .get<DashboardData>("dashboard")
+      .getCached<DashboardData>("dashboard", 15000)
       .then(setData)
       .catch((e: ApiError) => setError(e.message || "Failed to load dashboard."));
   }, []);

@@ -3,17 +3,23 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Activity,
   BarChart3,
   Bell,
   BookOpen,
   Boxes,
+  Building2,
   Calculator,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   Command,
+  CreditCard,
   FileCheck2,
   FileText,
   Gavel,
+  GitBranch,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -25,6 +31,7 @@ import {
   ReceiptText,
   Search,
   Settings,
+  ShieldCheck,
   Ship,
   ShoppingCart,
   Sun,
@@ -41,6 +48,7 @@ interface NavItem {
   href: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  module?: string;
 }
 
 const NAV_GROUPS: { id: string; label: string; items: NavItem[] }[] = [
@@ -48,6 +56,19 @@ const NAV_GROUPS: { id: string; label: string; items: NavItem[] }[] = [
     id: "overview",
     label: "Overview",
     items: [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }],
+  },
+  {
+    id: "company",
+    label: "Company Workspace",
+    items: [
+      { href: "/company/dashboard", label: "Company Overview", icon: Building2 },
+      { href: "/company/profile", label: "Company Profile", icon: FileText },
+      { href: "/company/branches", label: "Branches", icon: GitBranch },
+      { href: "/company/departments", label: "Departments", icon: Layers },
+      { href: "/company/employees", label: "Employees", icon: Users },
+      { href: "/company/roles", label: "Roles & Permissions", icon: ShieldCheck },
+      { href: "/company/settings", label: "Company Settings", icon: Settings },
+    ],
   },
   {
     id: "setup",
@@ -62,36 +83,53 @@ const NAV_GROUPS: { id: string; label: string; items: NavItem[] }[] = [
     id: "sales",
     label: "Sales Flow",
     items: [
-      { href: "/sales/quotations", label: "Quotations", icon: FileText },
-      { href: "/sales/proformas", label: "Proformas", icon: ReceiptText },
-      { href: "/sales/orders", label: "Sales Orders", icon: FileCheck2 },
+      { href: "/exports", label: "Exports Dashboard", icon: Ship, module: "export" },
+      { href: "/sales/quotations", label: "Quotations", icon: FileText, module: "sales" },
+      { href: "/sales/proformas", label: "Proformas", icon: ReceiptText, module: "sales" },
+      { href: "/sales/orders", label: "Sales Orders", icon: FileCheck2, module: "sales" },
     ],
   },
   {
     id: "ops",
     label: "Operations",
     items: [
-      { href: "/purchasing", label: "Purchasing", icon: ShoppingCart },
-      { href: "/inventory", label: "Inventory & Tax", icon: Boxes },
-      { href: "/shipments", label: "Shipments", icon: Ship },
-      { href: "/tenders", label: "Tenders", icon: Gavel },
+      { href: "/imports", label: "Imports", icon: Package, module: "import" },
+      { href: "/purchasing", label: "Purchasing", icon: ShoppingCart, module: "procurement" },
+      { href: "/inventory", label: "Inventory & Tax", icon: Boxes, module: "warehouse" },
+      { href: "/cargo", label: "Cargo Calculator", icon: Calculator, module: "cargo" },
+      { href: "/shipments", label: "Shipments", icon: Ship, module: "logistics" },
+      { href: "/logistics", label: "Transport & Fleet", icon: Layers, module: "logistics" },
+      { href: "/freight", label: "Freight & Costs", icon: Wallet, module: "logistics" },
+      { href: "/tenders", label: "Tenders", icon: Gavel, module: "procurement" },
     ],
   },
   {
     id: "finance",
     label: "Finance & BI",
     items: [
-      { href: "/finance", label: "Finance & LC", icon: Wallet },
-      { href: "/accounting", label: "Accounting", icon: Calculator },
-      { href: "/reports", label: "Reports", icon: BarChart3 },
+      { href: "/finance", label: "Finance & LC", icon: Wallet, module: "finance" },
+      { href: "/accounting", label: "Accounting", icon: Calculator, module: "accounting" },
+      { href: "/reports", label: "Reports", icon: BarChart3, module: "reporting" },
     ],
   },
   {
     id: "admin",
     label: "Governance",
     items: [
-      { href: "/automation", label: "Automation & Tasks", icon: Zap },
+      { href: "/automation", label: "Automation & Tasks", icon: Zap, module: "integrations" },
       { href: "/settings", label: "Settings & Audit", icon: Settings },
+    ],
+  },
+  {
+    id: "platform",
+    label: "Platform Admin",
+    items: [
+      { href: "/platform-admin", label: "Platform Overview", icon: ShieldCheck },
+      { href: "/platform-admin/companies", label: "Companies", icon: Building2 },
+      { href: "/platform-admin/registrations", label: "Registrations", icon: ClipboardCheck },
+      { href: "/platform-admin/subscriptions", label: "Subscriptions", icon: CreditCard },
+      { href: "/platform-admin/system-health", label: "System Health", icon: Activity },
+      { href: "/platform-admin/audit-logs", label: "Platform Audit", icon: FileCheck2 },
     ],
   },
 ];
@@ -129,14 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    overview: true,
-    setup: true,
-    sales: true,
-    ops: true,
-    finance: true,
-    admin: true,
-  });
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [notifs, setNotifs] = useState<NotificationItem[]>([]);
 
   useEffect(() => {
@@ -151,7 +182,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     const savedCol = typeof window !== "undefined" ? localStorage.getItem("tdocs-sidebar") : null;
     if (savedCol === "collapsed") setCollapsed(true);
-  }, []);
+
+    // Default all sidebar groups closed; restore saved open groups and keep active page's group visible
+    let initial: Record<string, boolean> = {};
+    try {
+      const raw = typeof window !== "undefined" ? localStorage.getItem("tdocs-nav-groups") : null;
+      if (raw) initial = JSON.parse(raw);
+    } catch {
+      initial = {};
+    }
+    const activeGroup = NAV_GROUPS.find((g) =>
+      g.items.some((n) => pathname === n.href || (n.href !== "/dashboard" && pathname.startsWith(n.href + "/")))
+    );
+    if (activeGroup && initial[activeGroup.id] === undefined) {
+      initial[activeGroup.id] = true;
+    }
+    setOpenGroups(initial);
+  }, [pathname]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -172,7 +219,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!user) return;
     api
-      .get<PagedResponse<NotificationItem>>("notifications")
+      .getCached<PagedResponse<NotificationItem>>("notifications", 30000)
       .then((d) => setNotifs(unwrapList(d)))
       .catch(() => setNotifs([]));
   }, [user]);
@@ -193,7 +240,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const toggleGroup = (id: string) => {
-    setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+    setOpenGroups((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      try {
+        localStorage.setItem("tdocs-nav-groups", JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
   };
 
   const activeNav = useMemo(
@@ -278,17 +333,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Workspace Pill + Quick Jump */}
         {!narrow && (
           <div className="border-b border-slate-800/60 px-3 py-3">
-            <div className="flex items-center gap-2 rounded-xl bg-slate-900/90 px-3 py-2 ring-1 ring-slate-800">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
-              <span className="truncate text-xs font-medium text-slate-200">{user.company_name || "Workspace"}</span>
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-900/90 px-3 py-2 ring-1 ring-slate-800">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                <span className="truncate text-xs font-medium text-slate-200">{user.company_name || "Workspace"}</span>
+              </div>
+              {user.plan_name && (
+                <span className="shrink-0 rounded-md bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
+                  {user.plan_name}
+                </span>
+              )}
             </div>
           </div>
         )}
 
         {/* Navigation Groups */}
         <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-4">
-          {NAV_GROUPS.map((group) => {
-            const isOpen = openGroups[group.id] !== false;
+          {NAV_GROUPS.filter((g) => {
+            if (g.id === "platform") return Boolean(user.is_superuser || user.is_staff);
+            if (g.id === "company") return Boolean(user.role === "company_admin" || user.is_superuser || user.is_staff);
+            return true;
+          }).map((group) => {
+            const visibleItems = group.items.filter(
+              (item) => !item.module || user.enabled_modules?.[item.module] !== false
+            );
+            if (visibleItems.length === 0) return null;
+            const isOpen = Boolean(openGroups[group.id]);
             return (
               <div key={group.id}>
                 {!narrow && (
@@ -303,7 +373,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
                 {(narrow || isOpen) && (
                   <div className="space-y-0.5">
-                    {group.items.map(({ href, label, icon: Icon }) => {
+                    {visibleItems.map(({ href, label, icon: Icon }) => {
                       const active = pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
                       return (
                         <Link

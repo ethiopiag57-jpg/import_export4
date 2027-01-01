@@ -27,6 +27,10 @@ if os.environ.get("USE_SQLITE_FOR_DEV", "1") == "1" and not os.environ.get("DB_P
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
+            "CONN_MAX_AGE": 60,
+            "OPTIONS": {
+                "timeout": 20,
+            },
         }
     }
 

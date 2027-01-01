@@ -34,10 +34,29 @@ interface GoodsReceipt {
   receipt_date: string;
   status: string;
 }
+interface PurchaseRequest {
+  id: string;
+  number: string;
+  department_name: string | null;
+  needed_by: string | null;
+  justification: string;
+  status: string;
+}
+interface SupplierRFQ {
+  id: string;
+  number: string;
+  issue_date: string;
+  closing_date: string | null;
+  currency: string;
+  incoterm: string;
+  status: string;
+}
 interface RefItem { id: string; name: string; sku?: string; cost?: string; }
 
 export default function PurchasingPage() {
-  const [tab, setTab] = useState<"orders" | "offers" | "receipts">("orders");
+  const [tab, setTab] = useState<"requests" | "rfqs" | "offers" | "orders" | "receipts">("orders");
+  const [requests, setRequests] = useState<PurchaseRequest[]>([]);
+  const [rfqs, setRfqs] = useState<SupplierRFQ[]>([]);
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [offers, setOffers] = useState<SupplierOffer[]>([]);
   const [receipts, setReceipts] = useState<GoodsReceipt[]>([]);
@@ -57,13 +76,17 @@ export default function PurchasingPage() {
   const load = () => {
     setLoading(true);
     Promise.all([
+      api.get<PagedResponse<PurchaseRequest>>("purchase-requests").catch(() => ({ results: [] } as unknown as PagedResponse<PurchaseRequest>)),
+      api.get<PagedResponse<SupplierRFQ>>("rfqs").catch(() => ({ results: [] } as unknown as PagedResponse<SupplierRFQ>)),
       api.get<PagedResponse<PurchaseOrder>>("purchase-orders"),
       api.get<PagedResponse<SupplierOffer>>("supplier-offers"),
       api.get<PagedResponse<GoodsReceipt>>("receipts"),
       api.get<PagedResponse<RefItem>>("partners?partner_type=supplier"),
       api.get<PagedResponse<RefItem>>("products"),
     ])
-      .then(([po, of, grn, sup, prod]) => {
+      .then(([pr, rfq, po, of, grn, sup, prod]) => {
+        setRequests(unwrapList(pr));
+        setRfqs(unwrapList(rfq));
         setOrders(unwrapList(po));
         setOffers(unwrapList(of));
         setReceipts(unwrapList(grn));
@@ -130,8 +153,10 @@ export default function PurchasingPage() {
 
       <Tabs
         items={[
-          { key: "orders", label: "Purchase Orders", count: orders.length },
+          { key: "requests", label: "Purchase Requests", count: requests.length },
+          { key: "rfqs", label: "Supplier RFQs", count: rfqs.length },
           { key: "offers", label: "Supplier Offers", count: offers.length },
+          { key: "orders", label: "Purchase Orders", count: orders.length },
           { key: "receipts", label: "Goods Receipts", count: receipts.length },
         ]}
         active={tab}
@@ -140,6 +165,56 @@ export default function PurchasingPage() {
 
       {loading ? (
         <LoadingState />
+      ) : tab === "requests" ? (
+        requests.length === 0 ? <EmptyState title="No purchase requests yet" /> : (
+          <div className="card overflow-hidden">
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Number</th><th>Department</th><th>Needed By</th><th>Justification</th><th>Status</th><th className="text-right">Action</th></tr></thead>
+                <tbody>
+                  {requests.map((pr) => (
+                    <tr key={pr.id}>
+                      <td className="font-mono text-xs font-semibold">{pr.number}</td>
+                      <td>{pr.department_name || "—"}</td>
+                      <td className="text-xs text-slate-500">{pr.needed_by || "—"}</td>
+                      <td className="text-xs">{pr.justification || "—"}</td>
+                      <td><StatusBadge status={pr.status} /></td>
+                      <td className="space-x-2 text-right text-xs">
+                        {pr.status === "draft" && <button className="font-medium text-brand-600 hover:underline" onClick={() => act(`purchase-requests/${pr.id}/submit`, "PR submitted.")}>Submit</button>}
+                        {pr.status === "submitted" && <button className="font-medium text-emerald-600 hover:underline" onClick={() => act(`purchase-requests/${pr.id}/approve`, "PR approved.")}>Approve</button>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )
+      ) : tab === "rfqs" ? (
+        rfqs.length === 0 ? <EmptyState title="No supplier RFQs yet" /> : (
+          <div className="card overflow-hidden">
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Number</th><th>Issue Date</th><th>Closing Date</th><th>Incoterm</th><th>Status</th><th className="text-right">Action</th></tr></thead>
+                <tbody>
+                  {rfqs.map((r) => (
+                    <tr key={r.id}>
+                      <td className="font-mono text-xs font-semibold">{r.number}</td>
+                      <td className="text-xs">{r.issue_date}</td>
+                      <td className="text-xs">{r.closing_date || "—"}</td>
+                      <td>{r.incoterm}</td>
+                      <td><StatusBadge status={r.status} /></td>
+                      <td className="space-x-2 text-right text-xs">
+                        {r.status === "draft" && <button className="font-medium text-brand-600 hover:underline" onClick={() => act(`rfqs/${r.id}/issue`, "RFQ issued.")}>Issue</button>}
+                        {r.status === "issued" && <button className="font-medium text-slate-600 hover:underline" onClick={() => act(`rfqs/${r.id}/close`, "RFQ closed.")}>Close</button>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )
       ) : tab === "orders" ? (
         orders.length === 0 ? (
           <EmptyState title="No purchase orders yet" action={<button className="btn-primary" onClick={() => setPoOpen(true)}><Plus className="h-4 w-4" /> Create PO</button>} />
@@ -160,6 +235,7 @@ export default function PurchasingPage() {
                       <td className="space-x-2 text-right text-xs">
                         {po.status === "draft" && <button className="font-medium text-brand-600 hover:underline" onClick={() => act(`purchase-orders/${po.id}/submit`, "PO submitted.")}>Submit</button>}
                         {po.status === "submitted" && <button className="font-medium text-emerald-600 hover:underline" onClick={() => act(`purchase-orders/${po.id}/approve`, "PO approved.")}>Approve</button>}
+                        {(po.status === "approved" || po.status === "issued") && <button className="font-medium text-violet-600 hover:underline" onClick={() => act(`purchase-orders/${po.id}/revise`, "New PO revision created.")}>Revise</button>}
                       </td>
                     </tr>
                   ))}
@@ -173,16 +249,20 @@ export default function PurchasingPage() {
           <div className="card overflow-hidden">
             <div className="table-wrap">
               <table className="data-table">
-                <thead><tr><th>Ref</th><th>Supplier</th><th>Date</th><th>Lead Time</th><th>Incoterm</th><th className="text-right">Total</th></tr></thead>
+                <thead><tr><th>Ref</th><th>Supplier</th><th>Date</th><th>Lead Time</th><th>Incoterm</th><th className="text-right">Total</th><th className="text-right">Action</th></tr></thead>
                 <tbody>
                   {offers.map((o) => (
                     <tr key={o.id}>
                       <td className="font-mono text-xs font-semibold">{o.reference}</td>
-                      <td className="font-medium">{o.supplier_name_snapshot}</td>
+                      <td className="font-medium">{o.supplier_name_snapshot}{o.selected ? " ★" : ""}</td>
                       <td className="text-xs text-slate-500">{o.date}</td>
                       <td>{o.lead_time_days}d</td>
                       <td>{o.incoterm}</td>
                       <td className="text-right font-semibold">{fmtMoney(o.total_amount, o.currency)}</td>
+                      <td className="space-x-2 text-right text-xs">
+                        {!o.selected && <button className="font-medium text-brand-600 hover:underline" onClick={() => act(`supplier-offers/${o.id}/select`, "Offer selected.")}>Select</button>}
+                        <button className="font-medium text-emerald-600 hover:underline" onClick={() => act(`supplier-offers/${o.id}/convert-to-po`, "Converted to Purchase Order.")}>Convert → PO</button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

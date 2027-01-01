@@ -129,18 +129,19 @@ export function Alert({
   const isErr = kind === "error";
   return (
     <div
-      className={`mb-4 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm shadow-sm ${
+      role={isErr ? "alert" : "status"}
+      className={`fixed right-5 top-5 z-[100] flex max-w-md items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm shadow-lg backdrop-blur-sm ${
         isErr
-          ? "border-rose-200 bg-rose-50/90 text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300"
-          : "border-emerald-200 bg-emerald-50/90 text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300"
+          ? "border-rose-300 bg-rose-50/95 text-rose-800 dark:border-rose-800 dark:bg-rose-950/95 dark:text-rose-200"
+          : "border-emerald-300 bg-emerald-50/95 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/95 dark:text-emerald-200"
       }`}
     >
-      <div className="flex items-center gap-2.5">
-        {isErr ? <AlertCircle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
-        <span>{message}</span>
+      <div className="flex items-start gap-2.5">
+        {isErr ? <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />}
+        <span className="font-medium leading-snug">{message}</span>
       </div>
       {onDismiss && (
-        <button onClick={onDismiss} className="rounded-lg p-1 opacity-70 hover:bg-black/5 hover:opacity-100">
+        <button onClick={onDismiss} aria-label="Dismiss notification" className="rounded-lg p-1 opacity-70 hover:bg-black/5 hover:opacity-100">
           <X className="h-3.5 w-3.5" />
         </button>
       )}

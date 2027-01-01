@@ -17,7 +17,7 @@ from apps.audit.services import log_action
 from apps.core.models import round_money
 from apps.core.viewsets import CompanySerializerMixin, CompanyViewSet
 from apps.documents.services import delete_private_file, store_private_file
-from .models import Catalogue, CatalogueItem, CatalogueSendLog, Product
+from .models import Catalogue, CatalogueItem, CatalogueSendLog, HSCode, Product
 
 
 class ProductSerializer(CompanySerializerMixin, serializers.ModelSerializer):
@@ -31,6 +31,7 @@ class ProductSerializer(CompanySerializerMixin, serializers.ModelSerializer):
         model = Product
         fields = [
             "id", "sku", "name", "description", "category", "hs_code", "hs_code_bd",
+            "country_of_origin", "package_dimensions", "moq", "certificates_notes",
             "unit", "net_wt", "gross_wt", "cbm", "cost", "packing_cost", "selling_price",
             "currency", "incentive_pct", "avg_daily_use", "lead_time_days", "safety_stock",
             "has_photo", "total_cost", "margin_amount", "margin_pct", "reorder_point",
@@ -344,3 +345,51 @@ class CatalogueViewSet(CompanyViewSet):
             send_log.save(update_fields=["status", "error"])
         log_action(request.company, request.user, "catalogue.sent", "catalogue", catalogue.id, after={"recipients": recipients, "status": send_log.status})
         return Response(CatalogueSendLogSerializer(send_log).data, status=status.HTTP_201_CREATED)
+
+
+class HSCodeSerializer(CompanySerializerMixin, serializers.ModelSerializer):
+    verified_by_email = serializers.EmailField(source="verified_by.email", read_only=True, default=None)
+
+    class Meta:
+        model = HSCode
+        fields = [
+            "id", "code", "description", "chapter", "heading", "country_code",
+            "tariff_notes", "classification_notes", "required_certificates", "permit_requirements",
+            "ai_suggested", "verified", "verified_by", "verified_by_email", "verified_at",
+            "history", "version", "created_at", "updated_at",
+        ]
+        read_only_fields = ["id", "verified", "verified_by", "verified_by_email", "verified_at", "history", "created_at", "updated_at"]
+
+
+class HSCodeViewSet(CompanyViewSet):
+    queryset = HSCode.objects.select_related("verified_by").all()
+    serializer_class = HSCodeSerializer
+    allowed_roles = {"company_admin", "export_manager", "import_officer", "documentation_officer"}
+    filterset_fields = ["country_code", "chapter", "verified", "ai_suggested"]
+    search_fields = ["code", "description", "chapter", "heading"]
+
+    def perform_create(self, serializer):
+        code = serializer.validated_data.get("code", "")
+        chapter = serializer.validated_data.get("chapter") or code[:2]
+        heading = serializer.validated_data.get("heading") or code[:4]
+        obj = serializer.save(
+            company=self.request.company,
+            created_by=self.request.user,
+            chapter=chapter,
+            heading=heading,
+            history=[{"action": "created", "actor": self.request.user.email, "at": timezone.now().isoformat()}],
+        )
+        log_action(self.request.company, self.request.user, "hs_code.created", "hs_code", obj.id, after={"code": obj.code})
+
+    @action(detail=True, methods=["post"], url_path="verify")
+    def verify(self, request, pk=None):
+        obj = self.get_object()
+        obj.verified = True
+        obj.verified_by = request.user
+        obj.verified_at = timezone.now()
+        hist = list(obj.history or [])
+        hist.append({"action": "verified", "actor": request.user.email, "at": timezone.now().isoformat()})
+        obj.history = hist
+        obj.save(update_fields=["verified", "verified_by", "verified_at", "history", "updated_at"])
+        log_action(request.company, request.user, "hs_code.verified", "hs_code", obj.id, after={"code": obj.code})
+        return Response(HSCodeSerializer(obj).data)

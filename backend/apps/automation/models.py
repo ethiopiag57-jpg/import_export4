@@ -78,3 +78,59 @@ class DocumentExtraction(CompanyScopedModel):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+# ---------------------------------------------------------------------------
+# Section 10: Configurable Approval Workflows & External Integration Registry
+# ---------------------------------------------------------------------------
+
+class WorkflowDefinition(CompanyScopedModel):
+    """Configurable multi-stage approval workflow per module, amount, branch, or dept."""
+
+    name = models.CharField(max_length=120)
+    module = models.CharField(max_length=40, db_index=True, help_text="imports, exports, purchasing, sales, finance, shipping")
+    trigger_event = models.CharField(max_length=80)
+    stages = models.JSONField(default=list, help_text="Ordered list of {order, name, role, min_amount, deadline_hours, escalate_to}")
+    amount_threshold = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
+    branch = models.ForeignKey("accounts.CompanyBranch", on_delete=models.SET_NULL, null=True, blank=True, related_name="workflows")
+    department = models.ForeignKey("accounts.Department", on_delete=models.SET_NULL, null=True, blank=True, related_name="workflows")
+    required_documents = models.JSONField(default=list, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["module", "name"]
+        constraints = [
+            models.UniqueConstraint(fields=["company", "name"], name="uniq_workflow_company_name"),
+        ]
+
+
+class IntegrationConfig(CompanyScopedModel):
+    """Honest status registry for external integrations (never stores raw secrets or fakes success)."""
+
+    class Category(models.TextChoices):
+        BANK = "bank", "Bank"
+        PAYMENT = "payment", "Payment Provider"
+        EMAIL = "email", "Email Provider"
+        SMS = "sms", "SMS Provider"
+        WHATSAPP = "whatsapp", "WhatsApp Provider"
+        CARRIER = "carrier", "Shipping / Airline / Rail"
+        CUSTOMS = "customs", "Customs System"
+        ACCOUNTING = "accounting", "Accounting System"
+        STORAGE = "storage", "Cloud Storage"
+
+    class Status(models.TextChoices):
+        NOT_CONFIGURED = "not_configured", "Not Configured (Manual Mode)"
+        CONFIGURED = "configured", "Configured"
+        ERROR = "error", "Error"
+
+    category = models.CharField(max_length=30, choices=Category.choices, db_index=True)
+    provider_name = models.CharField(max_length=120)
+    endpoint_url = models.URLField(blank=True)
+    is_enabled = models.BooleanField(default=False)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.NOT_CONFIGURED)
+    last_checked_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["category", "provider_name"]

@@ -6,9 +6,14 @@ export interface AuthUser {
   id: string;
   email: string;
   name: string;
+  is_staff?: boolean;
+  is_superuser?: boolean;
   role: string | null;
   company_id: string | null;
   company_name: string | null;
+  company_status?: string | null;
+  plan_name?: string | null;
+  enabled_modules?: Record<string, boolean>;
   two_factor_enabled: boolean;
   company?: Record<string, unknown> | null;
   csrfToken?: string;
@@ -24,8 +29,8 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue>({
   user: null,
   loading: true,
-  refresh: async () => {},
-  logout: async () => {},
+  refresh: async () => { },
+  logout: async () => { },
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {

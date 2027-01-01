@@ -9,7 +9,7 @@ from apps.audit.services import log_action
 from apps.core.crypto import decrypt_value, encrypt_value, mask_account_number
 from apps.core.permissions import BANK_UNMASK_ROLES, has_role
 from apps.core.viewsets import CompanySerializerMixin, CompanyViewSet
-from .models import BankAccount, Partner, PartnerAddress, PartnerContact, ScreeningResult
+from .models import BankAccount, Partner, PartnerAddress, PartnerCommunication, PartnerContact, PartnerDispute, ScreeningResult
 
 
 class PartnerAddressSerializer(CompanySerializerMixin, serializers.ModelSerializer):
@@ -98,12 +98,14 @@ class PartnerSerializer(CompanySerializerMixin, serializers.ModelSerializer):
         model = Partner
         fields = [
             "id", "partner_type", "name", "country", "tax_id", "email", "phone",
+            "registration_no", "preferred_currency", "payment_terms", "delivery_terms", "credit_limit",
+            "verification_status", "verified_at",
             "bin_vat", "erc_no", "erc_date", "irc_no", "irc_date",
             "cnf_registration_no", "port", "licence_expiry", "notes", "is_active",
             "addresses", "contacts", "bank_accounts", "duplicate_warning",
             "version", "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "duplicate_warning", "created_at", "updated_at"]
+        read_only_fields = ["id", "verification_status", "verified_at", "duplicate_warning", "created_at", "updated_at"]
 
     def get_duplicate_warning(self, obj):
         request = self.context.get("request")
@@ -212,6 +214,64 @@ class PartnerViewSet(CompanyViewSet):
                 "severity": severity,
             })
         return Response(alerts)
+
+    @action(detail=True, methods=["post"], url_path="verify")
+    def verify(self, request, pk=None):
+        partner = self.get_object()
+        decision = request.data.get("status", "verified")
+        if decision not in ("verified", "rejected"):
+            return Response({"code": "validation_error", "message": "status must be 'verified' or 'rejected'.", "fields": {}}, status=400)
+        partner.verification_status = decision
+        partner.verified_by = request.user
+        partner.verified_at = timezone.now()
+        partner.save(update_fields=["verification_status", "verified_by", "verified_at", "updated_at"])
+        log_action(request.company, request.user, f"partner.{decision}", "partner", partner.id)
+        return Response(PartnerSerializer(partner, context={"request": request}).data)
+
+    @action(detail=True, methods=["get", "post"], url_path="disputes")
+    def disputes(self, request, pk=None):
+        partner = self.get_object()
+        if request.method == "GET":
+            qs = PartnerDispute.objects.filter(company=request.company, partner=partner)
+            return Response(PartnerDisputeSerializer(qs, many=True).data)
+        data = {**request.data, "partner": str(partner.id)}
+        ser = PartnerDisputeSerializer(data=data, context={"request": request})
+        ser.is_valid(raise_exception=True)
+        obj = ser.save(company=request.company, created_by=request.user, partner=partner)
+        log_action(request.company, request.user, "partner.dispute_created", "partner", partner.id, after={"subject": obj.subject})
+        return Response(PartnerDisputeSerializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get", "post"], url_path="communications")
+    def communications(self, request, pk=None):
+        partner = self.get_object()
+        if request.method == "GET":
+            qs = PartnerCommunication.objects.filter(company=request.company, partner=partner)
+            return Response(PartnerCommunicationSerializer(qs, many=True).data)
+        data = {**request.data, "partner": str(partner.id), "communicated_at": request.data.get("communicated_at") or timezone.now().isoformat()}
+        ser = PartnerCommunicationSerializer(data=data, context={"request": request})
+        ser.is_valid(raise_exception=True)
+        obj = ser.save(company=request.company, created_by=request.user, partner=partner)
+        return Response(PartnerCommunicationSerializer(obj).data, status=status.HTTP_201_CREATED)
+
+
+class PartnerDisputeSerializer(CompanySerializerMixin, serializers.ModelSerializer):
+    class Meta:
+        model = PartnerDispute
+        fields = ["id", "partner", "subject", "description", "severity", "status", "resolution_notes", "resolved_at", "created_at"]
+        read_only_fields = ["id", "resolved_at", "created_at"]
+
+    def validate_partner(self, value):
+        return self.validate_same_company(value, "partner")
+
+
+class PartnerCommunicationSerializer(CompanySerializerMixin, serializers.ModelSerializer):
+    class Meta:
+        model = PartnerCommunication
+        fields = ["id", "partner", "channel", "subject", "summary", "communicated_at", "created_at"]
+        read_only_fields = ["id", "created_at"]
+
+    def validate_partner(self, value):
+        return self.validate_same_company(value, "partner")
 
 
 class BankAccountViewSet(CompanyViewSet):

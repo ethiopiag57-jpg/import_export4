@@ -24,6 +24,7 @@ from .serializers import (
 )
 from .services import (
     accept_invitation,
+    check_employee_limit,
     clear_login_failures,
     confirm_password_reset,
     create_invitation,
@@ -67,8 +68,14 @@ def login_view(request):
 
     membership = getattr(user, "membership", None)
     if not membership or not membership.is_active:
+        if not user.is_superuser and not user.is_staff:
+            return Response(
+                {"code": "no_membership", "message": "Your account is not active in any company.", "fields": {}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+    elif membership.company.status != Company.Status.ACTIVE and not user.is_superuser:
         return Response(
-            {"code": "no_membership", "message": "Your account is not active in any company.", "fields": {}},
+            {"code": "company_suspended", "message": "Your company workspace is not active. Contact platform support.", "fields": {}},
             status=status.HTTP_403_FORBIDDEN,
         )
 
@@ -88,7 +95,8 @@ def login_view(request):
 
     clear_login_failures(email)
     login(request, user)
-    log_action(membership.company, user, "auth.login", "user", user.id, after={"email": user.email})
+    if membership and membership.company_id:
+        log_action(membership.company, user, "auth.login", "user", user.id, after={"email": user.email})
     return Response({
         "user": UserSummarySerializer(user).data,
         "csrfToken": get_token(request),
@@ -110,6 +118,22 @@ def me_view(request):
     data = UserSummarySerializer(request.user).data
     company = getattr(request, "company", None)
     data["company"] = CompanySerializer(company).data if company else None
+    if company:
+        from .models import PlatformModule
+        from .services import get_active_subscription, has_feature_access
+        sub = get_active_subscription(company)
+        data["plan_name"] = sub.plan.name if sub and sub.plan_id else None
+        codes = list(PlatformModule.objects.values_list("code", flat=True))
+        if not codes:
+            codes = [
+                "import", "export", "procurement", "sales", "logistics",
+                "cargo", "warehouse", "finance", "accounting", "reporting",
+                "documents", "integrations",
+            ]
+        data["enabled_modules"] = {code: has_feature_access(company, code) for code in codes}
+    else:
+        data["plan_name"] = None
+        data["enabled_modules"] = {}
     data["csrfToken"] = get_token(request)
     return Response(data)
 
@@ -249,6 +273,7 @@ class InvitationViewSet(viewsets.ModelViewSet):
         return Invitation.objects.filter(company=company).select_related("invited_by")
 
     def create(self, request, *args, **kwargs):
+        check_employee_limit(request.company)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         inv, _raw_token = create_invitation(
