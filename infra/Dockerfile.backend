@@ -1,0 +1,17 @@
+FROM python:3.12-slim AS base
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN groupadd -r tdocs && useradd -r -g tdocs tdocs
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --upgrade pip && pip install -r requirements.txt
+
+COPY --chown=tdocs:tdocs . .
+RUN mkdir -p /app/private_media /app/staticfiles && chown -R tdocs:tdocs /app/private_media /app/staticfiles
+
+USER tdocs
+EXPOSE 8000

@@ -1,0 +1,16 @@
+django~=5.2
+djangorestframework
+drf-spectacular
+django-filter
+django-cors-headers
+argon2-cffi
+cryptography
+openpyxl
+pillow
+psycopg[binary]
+celery[redis]
+gunicorn
+pytest
+pytest-django
+# Optional system-dependent PDF engine (install in Linux container / with GTK):
+# weasyprint
