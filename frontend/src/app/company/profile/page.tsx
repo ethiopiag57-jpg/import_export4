@@ -1,5 +1,6 @@
 "use client";
 import React, { useEffect, useState } from "react";
+import { Building2, Globe2, Landmark, Pencil, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Alert, LoadingState, Modal, PageHeader, StatusBadge } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
@@ -11,6 +12,7 @@ interface CompanyProfile {
   business_type: string;
   country: string;
   base_currency: string;
+  supported_currencies?: string[];
   fiscal_year_start_month: number;
   email: string;
   phone: string;
@@ -20,7 +22,9 @@ interface CompanyProfile {
   trade_licence_expiry: string | null;
   bin: string;
   erc_no: string;
+  erc_date?: string | null;
   irc_no: string;
+  irc_date?: string | null;
   nbe_account_no: string;
   po_approval_limit: string;
   misc_cost_approval_limit: string;
@@ -63,6 +67,8 @@ export default function CompanyProfilePage() {
       const updated = await api.patch<CompanyProfile>("company", {
         ...form,
         trade_licence_expiry: form.trade_licence_expiry || null,
+        erc_date: form.erc_date || null,
+        irc_date: form.irc_date || null,
       });
       setProfile(updated);
       setForm(updated);
@@ -90,65 +96,110 @@ export default function CompanyProfilePage() {
     return found ? found.label : String(m || 1);
   };
 
-  const rows: { section: string; label: string; value: React.ReactNode }[] = profile
-    ? [
-        { section: "Legal Identity", label: "Legal Name", value: <span className="font-semibold">{profile.name}</span> },
-        { section: "Legal Identity", label: "Business Type", value: businessLabel(profile.business_type) },
-        { section: "Legal Identity", label: "Status", value: <StatusBadge status={profile.status || "active"} /> },
-        { section: "Legal Identity", label: "Registration No.", value: <span className="font-mono">{profile.registration_no || "—"}</span> },
-        { section: "Legal Identity", label: "TIN / Tax ID", value: <span className="font-mono">{profile.tin || "—"}</span> },
-        { section: "Legal Identity", label: "Trade Licence No.", value: <span className="font-mono">{profile.trade_licence_no || "—"}</span> },
-        { section: "Legal Identity", label: "Trade Licence Expiry", value: <span className="font-mono">{profile.trade_licence_expiry || "—"}</span> },
-        { section: "Legal Identity", label: "BIN (Optional)", value: <span className="font-mono">{profile.bin || "—"}</span> },
-        { section: "Legal Identity", label: "ERC / IRC No.", value: <span className="font-mono">{profile.erc_no || profile.irc_no || "—"}</span> },
-        { section: "Location & Contact", label: "Country", value: countryLabel(profile.country) },
-        { section: "Location & Contact", label: "Official Email", value: profile.email || "—" },
-        { section: "Location & Contact", label: "Phone", value: profile.phone || "—" },
-        { section: "Location & Contact", label: "Address", value: profile.address || "—" },
-        { section: "Financial & Approvals", label: "Base Currency", value: currencyLabel(profile.base_currency) },
-        { section: "Financial & Approvals", label: "Fiscal Year Start", value: fiscalLabel(profile.fiscal_year_start_month) },
-        { section: "Financial & Approvals", label: "NBE / Bank Account No.", value: <span className="font-mono">{profile.nbe_account_no || "—"}</span> },
-        { section: "Financial & Approvals", label: "PO Approval Limit", value: <span className="font-mono">{profile.po_approval_limit || "0.00"}</span> },
-        { section: "Financial & Approvals", label: "Misc Cost Approval Limit", value: <span className="font-mono">{profile.misc_cost_approval_limit || "0.00"}</span> },
-        { section: "Financial & Approvals", label: "Authorized Signatory", value: profile.signature_name || "—" },
-      ]
-    : [];
+  const DetailRow = ({ label, value, mono = false }: { label: string; value?: string | null; mono?: boolean }) => (
+    <div className="flex items-start justify-between gap-4 border-b border-slate-100 py-2.5 last:border-0 dark:border-slate-800/80">
+      <dt className="text-xs font-medium text-slate-500">{label}</dt>
+      <dd className={`text-right text-sm font-medium text-slate-900 dark:text-white ${mono ? "font-mono text-xs" : ""}`}>
+        {value || "—"}
+      </dd>
+    </div>
+  );
 
   return (
     <AppShell>
       <PageHeader
         title="Company Profile"
-        subtitle="Legal identity, registration numbers, trade licences, approvals, and contact details"
+        subtitle="Legal identity, trade licences, contact information, and financial defaults"
         badge={profile ? `v${profile.version}` : undefined}
-        actions={profile ? <button className="btn-primary" onClick={openEdit}>Edit Profile</button> : undefined}
+        actions={
+          profile ? (
+            <button className="btn-primary" onClick={openEdit}>
+              <Pencil className="h-4 w-4" /> Edit Profile
+            </button>
+          ) : undefined
+        }
       />
       <Alert message={error} onDismiss={() => setError("")} />
       <Alert kind="success" message={success} onDismiss={() => setSuccess("")} />
 
       {loading ? <LoadingState /> : profile ? (
-        <div className="card table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Section</th>
-                <th>Attribute</th>
-                <th>Value</th>
-                <th className="text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={`${r.section}-${r.label}`}>
-                  <td className="text-xs font-semibold uppercase tracking-wider text-slate-400">{r.section}</td>
-                  <td className="font-medium text-slate-700 dark:text-slate-200">{r.label}</td>
-                  <td className="text-sm text-slate-900 dark:text-white">{r.value}</td>
-                  <td className="text-right">
-                    <button className="btn-secondary px-2.5 py-1 text-xs" onClick={openEdit}>Edit</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="space-y-6">
+          {/* Compact Identity Header Card */}
+          <div className="card flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-4">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-600 to-indigo-600 text-white shadow-sm">
+                <Building2 className="h-7 w-7" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">{profile.name}</h2>
+                  <StatusBadge status={profile.status || "active"} />
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  {businessLabel(profile.business_type)} · {countryLabel(profile.country)} · {profile.base_currency}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-3 text-xs">
+              <div className="rounded-xl bg-slate-50 px-3.5 py-2 dark:bg-slate-800/60">
+                <p className="text-[10px] font-semibold uppercase text-slate-400">TIN</p>
+                <p className="font-mono font-semibold text-slate-800 dark:text-slate-100">{profile.tin || "—"}</p>
+              </div>
+              <div className="rounded-xl bg-slate-50 px-3.5 py-2 dark:bg-slate-800/60">
+                <p className="text-[10px] font-semibold uppercase text-slate-400">Trade Licence</p>
+                <p className="font-mono font-semibold text-slate-800 dark:text-slate-100">{profile.trade_licence_no || "—"}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* 3-Column Modern Detail Cards */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className="card p-5">
+              <div className="mb-3 flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-brand-600" />
+                <h3 className="text-sm font-semibold">Legal Identity &amp; Licences</h3>
+              </div>
+              <dl>
+                <DetailRow label="Legal Name" value={profile.name} />
+                <DetailRow label="Business Type" value={businessLabel(profile.business_type)} />
+                <DetailRow label="Registration No." value={profile.registration_no} mono />
+                <DetailRow label="TIN / Tax ID" value={profile.tin} mono />
+                <DetailRow label="Trade Licence No." value={profile.trade_licence_no} mono />
+                <DetailRow label="Licence Expiry" value={profile.trade_licence_expiry} mono />
+                <DetailRow label="BIN (Optional)" value={profile.bin} mono />
+                <DetailRow label="ERC / IRC No." value={profile.erc_no || profile.irc_no} mono />
+              </dl>
+            </div>
+
+            <div className="card p-5">
+              <div className="mb-3 flex items-center gap-2">
+                <Globe2 className="h-4 w-4 text-sky-600" />
+                <h3 className="text-sm font-semibold">Location &amp; Contact</h3>
+              </div>
+              <dl>
+                <DetailRow label="Country" value={countryLabel(profile.country)} />
+                <DetailRow label="Official Email" value={profile.email} />
+                <DetailRow label="Phone" value={profile.phone} />
+                <DetailRow label="Address" value={profile.address} />
+              </dl>
+            </div>
+
+            <div className="card p-5">
+              <div className="mb-3 flex items-center gap-2">
+                <Landmark className="h-4 w-4 text-emerald-600" />
+                <h3 className="text-sm font-semibold">Financial &amp; Approvals</h3>
+              </div>
+              <dl>
+                <DetailRow label="Base Currency" value={currencyLabel(profile.base_currency)} />
+                <DetailRow label="Supported Currencies" value={Array.isArray(profile.supported_currencies) && profile.supported_currencies.length ? profile.supported_currencies.join(", ") : profile.base_currency} mono />
+                <DetailRow label="Fiscal Year Start" value={fiscalLabel(profile.fiscal_year_start_month)} />
+                <DetailRow label="NBE / Bank Account" value={profile.nbe_account_no} mono />
+                <DetailRow label="PO Approval Limit" value={profile.po_approval_limit} mono />
+                <DetailRow label="Misc Cost Limit" value={profile.misc_cost_approval_limit} mono />
+                <DetailRow label="Authorized Signatory" value={profile.signature_name} />
+              </dl>
+            </div>
+          </div>
         </div>
       ) : null}
 
