@@ -1,8 +1,9 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { FileCode2, Hash, Pencil, ShieldCheck, Wallet } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { Alert, LoadingState, PageHeader } from "@/components/ui";
+import { Alert, LoadingState, Modal, PageHeader, StatusBadge } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { TRADE_CURRENCIES } from "@/lib/companyOptions";
 
@@ -45,6 +46,7 @@ const NUMBERING_LABELS: Record<string, string> = {
 };
 
 export default function CompanySettingsPage() {
+  const [editOpen, setEditOpen] = useState(false);
   const [tab, setTab] = useState<"financial" | "numbering" | "approvals" | "json">("financial");
   const [version, setVersion] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -52,7 +54,6 @@ export default function CompanySettingsPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // Structured Financial Settings
   const [fin, setFin] = useState({
     reporting_currency: "ETB",
     default_tax_rate_pct: "15.00",
@@ -65,12 +66,10 @@ export default function CompanySettingsPage() {
     decimal_places: 2,
   });
 
-  // Structured Document Numbering
   const [numYear, setNumYear] = useState(true);
   const [numPad, setNumPad] = useState(4);
   const [prefixes, setPrefixes] = useState<Record<string, string>>(DEFAULT_NUMBERING);
 
-  // Structured Approval Policies
   const [pol, setPol] = useState({
     require_import_approval: true,
     require_po_approval: true,
@@ -83,7 +82,6 @@ export default function CompanySettingsPage() {
     currency: "ETB",
   });
 
-  // Raw JSON fallback
   const [rawFin, setRawFin] = useState("{}");
   const [rawNum, setRawNum] = useState("{}");
   const [rawPol, setRawPol] = useState("{}");
@@ -137,6 +135,11 @@ export default function CompanySettingsPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  const openEditTab = (target: "financial" | "numbering" | "approvals" | "json") => {
+    setTab(target);
+    setEditOpen(true);
+  };
+
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -167,6 +170,7 @@ export default function CompanySettingsPage() {
       }
       const updated = await api.patch<SettingData>("company/settings", payload);
       setVersion(updated.version);
+      setEditOpen(false);
       setSuccess("Company settings saved and audited.");
     } catch (err) {
       setError(err instanceof SyntaxError ? "Invalid JSON format." : (err as ApiError).message);
@@ -180,40 +184,145 @@ export default function CompanySettingsPage() {
     return numYear ? `${prefix}-${new Date().getFullYear()}-${seq}` : `${prefix}-${seq}`;
   };
 
+  const Row = ({ label, value, badge }: { label: string; value?: string; badge?: boolean }) => (
+    <div className="flex items-center justify-between gap-3 border-b border-slate-100 py-2.5 text-xs last:border-0 dark:border-slate-800/80">
+      <dt className="font-medium text-slate-500">{label}</dt>
+      <dd className="text-right font-semibold text-slate-900 dark:text-white">
+        {badge !== undefined ? <StatusBadge status={badge ? "active" : "inactive"} /> : value}
+      </dd>
+    </div>
+  );
+
   return (
     <AppShell>
       <PageHeader
         title="Company Settings"
-        subtitle="Structured financial rules, document numbering prefixes, and approval policies"
+        subtitle="Financial rules, document numbering prefixes, and approval policies"
         badge={`v${version}`}
-        actions={<Link href="/automation" className="btn-secondary">Approval Workflows</Link>}
+        actions={
+          <div className="flex gap-2">
+            <Link href="/automation" className="btn-secondary">Approval Workflows</Link>
+            <button className="btn-primary" onClick={() => openEditTab("financial")}>
+              <Pencil className="h-4 w-4" /> Edit Settings
+            </button>
+          </div>
+        }
       />
       <Alert message={error} onDismiss={() => setError("")} />
       <Alert kind="success" message={success} onDismiss={() => setSuccess("")} />
 
-      <div className="mb-4 flex flex-wrap gap-2">
-        {([
-          ["financial", "Financial & Tax Rules"],
-          ["numbering", "Document Numbering"],
-          ["approvals", "Approval Policies"],
-          ["json", "Advanced JSON"],
-        ] as const).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${tab === id ? "bg-brand-600 text-white shadow-sm" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700"}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
       {loading ? <LoadingState /> : (
-        <form onSubmit={save} className="card max-w-4xl space-y-6 p-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          {/* Card 1: Financial & Tax Rules */}
+          <div className="card flex flex-col justify-between p-5">
+            <div>
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Wallet className="h-4 w-4 text-brand-600" />
+                  <h2 className="text-sm font-semibold">Financial &amp; Tax Rules</h2>
+                </div>
+                <button className="text-xs font-semibold text-brand-600 hover:underline" onClick={() => openEditTab("financial")}>Edit</button>
+              </div>
+              <dl>
+                <Row label="Reporting Currency" value={fin.reporting_currency} />
+                <Row label="Default Tax Rate" value={`${fin.default_tax_rate_pct}%`} />
+                <Row label="Rounding Mode" value={fin.rounding_mode === "half_even" ? "Half Even (Banker's)" : "Half Up (Standard)"} />
+                <Row label="Payment Terms" value={fin.default_payment_terms} />
+                <Row label="FX Rate Source" value={fin.fx_rate_source.replace(/_/g, " ").toUpperCase()} />
+                <Row label="Decimal Places" value={`${fin.decimal_places} decimals`} />
+                <Row label="Lock Closed Periods" badge={fin.lock_closed_periods} />
+                <Row label="Allow Negative Stock" badge={fin.allow_negative_stock} />
+                <Row label="Auto-Draft Landed Cost" badge={fin.auto_post_landed_cost} />
+              </dl>
+            </div>
+          </div>
+
+          {/* Card 2: Approval Policies */}
+          <div className="card flex flex-col justify-between p-5">
+            <div>
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                  <h2 className="text-sm font-semibold">Approval Policies</h2>
+                </div>
+                <button className="text-xs font-semibold text-brand-600 hover:underline" onClick={() => openEditTab("approvals")}>Edit</button>
+              </div>
+              <dl>
+                <Row label="Policy Currency" value={pol.currency} />
+                <Row label="PO Auto-Approve Below" value={pol.po_auto_approve_below} />
+                <Row label="Variance Alert" value={`${pol.expense_variance_alert_pct}%`} />
+                <Row label="Escalation Timeout" value={`${pol.escalation_hours} hrs`} />
+                <Row label="Import Approval Required" badge={pol.require_import_approval} />
+                <Row label="PO Approval Required" badge={pol.require_po_approval} />
+                <Row label="Payment Maker-Checker" badge={pol.payment_maker_checker} />
+                <Row label="Excess Receipt Approval" badge={pol.excess_receipt_approval} />
+                <Row label="Rejection Reason Required" badge={pol.require_rejection_reason} />
+              </dl>
+            </div>
+          </div>
+
+          {/* Card 3: Document Numbering */}
+          <div className="card flex flex-col justify-between p-5">
+            <div>
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Hash className="h-4 w-4 text-sky-600" />
+                  <h2 className="text-sm font-semibold">Document Numbering</h2>
+                </div>
+                <button className="text-xs font-semibold text-brand-600 hover:underline" onClick={() => openEditTab("numbering")}>Edit</button>
+              </div>
+              <div className="mb-3 flex gap-2 text-[11px]">
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  Year: {numYear ? "Included" : "Off"}
+                </span>
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  Padding: {numPad} digits
+                </span>
+              </div>
+              <dl className="max-h-72 overflow-y-auto pr-1">
+                {Object.keys(DEFAULT_NUMBERING).map((k) => (
+                  <div key={k} className="flex items-center justify-between border-b border-slate-100 py-1.5 text-xs last:border-0 dark:border-slate-800/80">
+                    <dt className="text-slate-500">{NUMBERING_LABELS[k]}</dt>
+                    <dd className="font-mono font-semibold text-slate-800 dark:text-slate-100">{sampleNumber(prefixes[k] || DEFAULT_NUMBERING[k])}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+            <button
+              type="button"
+              onClick={() => openEditTab("json")}
+              className="mt-4 flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800/60"
+            >
+              <FileCode2 className="h-3.5 w-3.5" /> View / Edit Advanced JSON
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Modal */}
+      <Modal open={editOpen} title="Edit Company Settings" onClose={() => setEditOpen(false)} wide>
+        <form onSubmit={save} className="max-h-[75vh] space-y-5 overflow-y-auto pr-1">
+          <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+            {([
+              ["financial", "Financial & Tax Rules"],
+              ["approvals", "Approval Policies"],
+              ["numbering", "Document Numbering"],
+              ["json", "Advanced JSON"],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${tab === id ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           {tab === "financial" && (
-            <div className="space-y-5">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="label">Reporting Currency</label>
                   <select className="input" value={fin.reporting_currency} onChange={(e) => setFin({ ...fin, reporting_currency: e.target.value })}>
@@ -258,116 +367,74 @@ export default function CompanySettingsPage() {
                   </select>
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 dark:border-slate-800">
-                <label className="flex cursor-pointer items-center gap-2.5 text-sm">
-                  <input type="checkbox" checked={fin.lock_closed_periods} onChange={(e) => setFin({ ...fin, lock_closed_periods: e.target.checked })} />
-                  <span>Block posting to closed fiscal periods</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2.5 text-sm">
-                  <input type="checkbox" checked={fin.allow_negative_stock} onChange={(e) => setFin({ ...fin, allow_negative_stock: e.target.checked })} />
-                  <span>Allow negative stock (not recommended)</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2.5 text-sm">
-                  <input type="checkbox" checked={fin.auto_post_landed_cost} onChange={(e) => setFin({ ...fin, auto_post_landed_cost: e.target.checked })} />
-                  <span>Auto-prepare landed cost journal drafts</span>
-                </label>
-              </div>
-            </div>
-          )}
-
-          {tab === "numbering" && (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center gap-6 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800/50">
-                <label className="flex cursor-pointer items-center gap-2 font-medium">
-                  <input type="checkbox" checked={numYear} onChange={(e) => setNumYear(e.target.checked)} />
-                  Include Year ({new Date().getFullYear()})
-                </label>
-                <div className="flex items-center gap-2">
-                  <label className="text-xs font-semibold text-slate-500">Digit Padding</label>
-                  <input className="input w-20 py-1 text-xs" type="number" min={2} max={8} value={numPad} onChange={(e) => setNumPad(Number(e.target.value) || 4)} />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {Object.keys(DEFAULT_NUMBERING).map((key) => (
-                  <div key={key} className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-                    <label className="label">{NUMBERING_LABELS[key]}</label>
-                    <input
-                      className="input font-mono text-xs uppercase"
-                      value={prefixes[key] || ""}
-                      onChange={(e) => setPrefixes({ ...prefixes, [key]: e.target.value.toUpperCase() })}
-                    />
-                    <p className="mt-1 font-mono text-[11px] text-slate-400">Preview: {sampleNumber(prefixes[key] || DEFAULT_NUMBERING[key])}</p>
-                  </div>
-                ))}
+              <div className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-3 sm:grid-cols-2 dark:border-slate-800">
+                <label className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={fin.lock_closed_periods} onChange={(e) => setFin({ ...fin, lock_closed_periods: e.target.checked })} /> Block posting to closed fiscal periods</label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={fin.allow_negative_stock} onChange={(e) => setFin({ ...fin, allow_negative_stock: e.target.checked })} /> Allow negative stock (not recommended)</label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={fin.auto_post_landed_cost} onChange={(e) => setFin({ ...fin, auto_post_landed_cost: e.target.checked })} /> Auto-prepare landed cost journal drafts</label>
               </div>
             </div>
           )}
 
           {tab === "approvals" && (
-            <div className="space-y-5">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="label">Policy Currency</label>
                   <select className="input" value={pol.currency} onChange={(e) => setPol({ ...pol, currency: e.target.value })}>
                     {TRADE_CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}
                   </select>
                 </div>
-                <div>
-                  <label className="label">PO Auto-Approve Below</label>
-                  <input className="input" type="number" step="0.01" min="0" value={pol.po_auto_approve_below} onChange={(e) => setPol({ ...pol, po_auto_approve_below: e.target.value })} />
-                </div>
-                <div>
-                  <label className="label">Variance Alert (%)</label>
-                  <input className="input" type="number" min="0" value={pol.expense_variance_alert_pct} onChange={(e) => setPol({ ...pol, expense_variance_alert_pct: e.target.value })} />
-                </div>
-                <div>
-                  <label className="label">Escalation Timeout (Hours)</label>
-                  <input className="input" type="number" min="1" value={pol.escalation_hours} onChange={(e) => setPol({ ...pol, escalation_hours: Number(e.target.value) || 48 })} />
+                <div><label className="label">PO Auto-Approve Below</label><input className="input" type="number" step="0.01" min="0" value={pol.po_auto_approve_below} onChange={(e) => setPol({ ...pol, po_auto_approve_below: e.target.value })} /></div>
+                <div><label className="label">Variance Alert (%)</label><input className="input" type="number" min="0" value={pol.expense_variance_alert_pct} onChange={(e) => setPol({ ...pol, expense_variance_alert_pct: e.target.value })} /></div>
+                <div><label className="label">Escalation Timeout (Hours)</label><input className="input" type="number" min="1" value={pol.escalation_hours} onChange={(e) => setPol({ ...pol, escalation_hours: Number(e.target.value) || 48 })} /></div>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-3 sm:grid-cols-2 dark:border-slate-800">
+                <label className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={pol.require_import_approval} onChange={(e) => setPol({ ...pol, require_import_approval: e.target.checked })} /> Require approval for Import Requests</label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={pol.require_po_approval} onChange={(e) => setPol({ ...pol, require_po_approval: e.target.checked })} /> Require approval for Purchase Orders</label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={pol.payment_maker_checker} onChange={(e) => setPol({ ...pol, payment_maker_checker: e.target.checked })} /> Enforce maker-checker on Payments</label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={pol.excess_receipt_approval} onChange={(e) => setPol({ ...pol, excess_receipt_approval: e.target.checked })} /> Require approval for excess receipt</label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={pol.require_rejection_reason} onChange={(e) => setPol({ ...pol, require_rejection_reason: e.target.checked })} /> Mandatory rejection reason</label>
+              </div>
+            </div>
+          )}
+
+          {tab === "numbering" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-6 rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/50">
+                <label className="flex cursor-pointer items-center gap-2 font-medium"><input type="checkbox" checked={numYear} onChange={(e) => setNumYear(e.target.checked)} /> Include Year ({new Date().getFullYear()})</label>
+                <div className="flex items-center gap-2">
+                  <label className="font-semibold text-slate-500">Padding</label>
+                  <input className="input w-20 py-1 text-xs" type="number" min={2} max={8} value={numPad} onChange={(e) => setNumPad(Number(e.target.value) || 4)} />
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 dark:border-slate-800">
-                <label className="flex cursor-pointer items-center gap-2.5 text-sm">
-                  <input type="checkbox" checked={pol.require_import_approval} onChange={(e) => setPol({ ...pol, require_import_approval: e.target.checked })} />
-                  <span>Require approval workflow for Import Requests</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2.5 text-sm">
-                  <input type="checkbox" checked={pol.require_po_approval} onChange={(e) => setPol({ ...pol, require_po_approval: e.target.checked })} />
-                  <span>Require approval for Purchase Orders</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2.5 text-sm">
-                  <input type="checkbox" checked={pol.payment_maker_checker} onChange={(e) => setPol({ ...pol, payment_maker_checker: e.target.checked })} />
-                  <span>Enforce maker-checker on Payments</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2.5 text-sm">
-                  <input type="checkbox" checked={pol.excess_receipt_approval} onChange={(e) => setPol({ ...pol, excess_receipt_approval: e.target.checked })} />
-                  <span>Require approval for excess goods receipt</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2.5 text-sm">
-                  <input type="checkbox" checked={pol.require_rejection_reason} onChange={(e) => setPol({ ...pol, require_rejection_reason: e.target.checked })} />
-                  <span>Mandatory reason when rejecting requests</span>
-                </label>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {Object.keys(DEFAULT_NUMBERING).map((key) => (
+                  <div key={key} className="rounded-xl border border-slate-200 p-2.5 dark:border-slate-800">
+                    <label className="label">{NUMBERING_LABELS[key]}</label>
+                    <input className="input font-mono text-xs uppercase" value={prefixes[key] || ""} onChange={(e) => setPrefixes({ ...prefixes, [key]: e.target.value.toUpperCase() })} />
+                    <p className="mt-1 font-mono text-[10px] text-slate-400">Preview: {sampleNumber(prefixes[key] || DEFAULT_NUMBERING[key])}</p>
+                  </div>
+                ))}
               </div>
             </div>
           )}
 
           {tab === "json" && (
-            <div className="space-y-4">
-              <div><label className="label">Financial Settings (JSON)</label><textarea className="input font-mono text-xs" rows={6} value={rawFin} onChange={(e) => setRawFin(e.target.value)} /></div>
-              <div><label className="label">Document Numbering Prefixes (JSON)</label><textarea className="input font-mono text-xs" rows={6} value={rawNum} onChange={(e) => setRawNum(e.target.value)} /></div>
-              <div><label className="label">Approval Policies (JSON)</label><textarea className="input font-mono text-xs" rows={6} value={rawPol} onChange={(e) => setRawPol(e.target.value)} /></div>
+            <div className="space-y-3">
+              <div><label className="label">Financial Settings (JSON)</label><textarea className="input font-mono text-xs" rows={5} value={rawFin} onChange={(e) => setRawFin(e.target.value)} /></div>
+              <div><label className="label">Document Numbering Prefixes (JSON)</label><textarea className="input font-mono text-xs" rows={5} value={rawNum} onChange={(e) => setRawNum(e.target.value)} /></div>
+              <div><label className="label">Approval Policies (JSON)</label><textarea className="input font-mono text-xs" rows={5} value={rawPol} onChange={(e) => setRawPol(e.target.value)} /></div>
             </div>
           )}
 
-          <div className="flex justify-end border-t border-slate-200 pt-4 dark:border-slate-800">
+          <div className="flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <button type="button" className="btn-secondary" onClick={() => setEditOpen(false)}>Cancel</button>
             <button type="submit" disabled={saving} className="btn-primary">
               {saving ? "Saving..." : "Save Company Settings"}
             </button>
           </div>
         </form>
-      )}
+      </Modal>
     </AppShell>
   );
 }
