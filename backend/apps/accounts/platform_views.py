@@ -367,14 +367,69 @@ def company_dashboard_view(request):
     company, _ = ensure_company_context(request)
     if not company:
         return Response({"code": "company_inactive", "message": "No active company workspace.", "fields": {}}, status=403)
+    from django.db.models import Count
+    from apps.catalog.models import Product
+    from apps.partners.models import Partner
+    from apps.purchasing.models import ImportRequest, PurchaseOrder
+    from apps.sales.models import SalesOrder
+    from apps.shipping.models import Shipment
+    from .models import Invitation, Role
+
     sub = get_active_subscription(company)
+    employees_count = company.memberships.filter(is_active=True).count()
+    branches_count = CompanyBranch.objects.filter(company=company).count()
+    departments_count = Department.objects.filter(company=company).count()
+    warehouses_count = Warehouse.objects.filter(company=company).count()
+    documents_count = CompanyDocument.objects.filter(company=company).count()
+    roles_count = Role.objects.filter(company=company, is_active=True).count()
+    pending_invitations_count = Invitation.objects.filter(
+        company=company, accepted_at__isnull=True, expires_at__gt=timezone.now()
+    ).count()
+
+    partners_count = Partner.objects.filter(company=company).count()
+    products_count = Product.objects.filter(company=company).count()
+    import_requests_count = ImportRequest.objects.filter(company=company).count()
+    purchase_orders_count = PurchaseOrder.objects.filter(company=company).count()
+    sales_orders_count = SalesOrder.objects.filter(company=company).count()
+    shipments_count = Shipment.objects.filter(company=company).count()
+
+    role_distribution = [
+        {"role": row["role"], "count": row["count"]}
+        for row in company.memberships.filter(is_active=True).values("role").annotate(count=Count("id")).order_by("-count")
+    ]
+    operations_chart = [
+        {"label": "Partners", "value": partners_count, "color": "#4f46e5"},
+        {"label": "Products", "value": products_count, "color": "#0284c7"},
+        {"label": "Imports", "value": import_requests_count, "color": "#7c3aed"},
+        {"label": "POs", "value": purchase_orders_count, "color": "#2563eb"},
+        {"label": "Sales Orders", "value": sales_orders_count, "color": "#059669"},
+        {"label": "Shipments", "value": shipments_count, "color": "#d97706"},
+        {"label": "Warehouses", "value": warehouses_count, "color": "#0d9488"},
+        {"label": "Docs", "value": documents_count, "color": "#64748b"},
+    ]
+    recent_activities = AuditLogSerializer(
+        AuditLog.objects.filter(company=company).select_related("actor", "company").order_by("-at")[:8],
+        many=True,
+    ).data
+
     return Response({
         "company": CompanySerializer(company).data,
-        "employees_count": company.memberships.filter(is_active=True).count(),
-        "branches_count": CompanyBranch.objects.filter(company=company).count(),
-        "departments_count": Department.objects.filter(company=company).count(),
-        "warehouses_count": Warehouse.objects.filter(company=company).count(),
-        "documents_count": CompanyDocument.objects.filter(company=company).count(),
+        "employees_count": employees_count,
+        "branches_count": branches_count,
+        "departments_count": departments_count,
+        "warehouses_count": warehouses_count,
+        "documents_count": documents_count,
+        "roles_count": roles_count,
+        "pending_invitations_count": pending_invitations_count,
+        "partners_count": partners_count,
+        "products_count": products_count,
+        "import_requests_count": import_requests_count,
+        "purchase_orders_count": purchase_orders_count,
+        "sales_orders_count": sales_orders_count,
+        "shipments_count": shipments_count,
+        "role_distribution": role_distribution,
+        "operations_chart": operations_chart,
+        "recent_activities": recent_activities,
         "subscription": CompanySubscriptionSerializer(sub).data if sub else None,
     })
 
