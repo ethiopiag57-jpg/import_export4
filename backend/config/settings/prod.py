@@ -4,19 +4,30 @@ from .base import *  # noqa: F403,F401
 
 DEBUG = False
 
+USE_SQLITE = os.environ.get("USE_SQLITE", "").lower() in ("1", "true", "yes")
+
 REQUIRED_ENV = [
     "DJANGO_SECRET_KEY",
     "DJANGO_ALLOWED_HOSTS",
-    "DB_NAME",
-    "DB_USER",
-    "DB_PASSWORD",
     "FIELD_ENCRYPTION_KEY",
 ]
+if not USE_SQLITE:
+    REQUIRED_ENV.extend(["DB_NAME", "DB_USER", "DB_PASSWORD"])
+
 _missing = [var for var in REQUIRED_ENV if not os.environ.get(var)]
 if _missing:
     raise ImproperlyConfigured(
         f"Missing required production environment variables: {', '.join(_missing)}"
     )
+
+if USE_SQLITE:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",  # noqa: F405
+            "OPTIONS": {"timeout": 30},
+        }
+    }
 
 SECURE_SSL_REDIRECT = os.environ.get("SECURE_SSL_REDIRECT", "True").lower() == "true"
 SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "True").lower() == "true"
