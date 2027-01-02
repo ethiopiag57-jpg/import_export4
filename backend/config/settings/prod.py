@@ -29,6 +29,22 @@ if USE_SQLITE:
         }
     }
 
+RENDER_HOST = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
+if RENDER_HOST and RENDER_HOST not in ALLOWED_HOSTS:  # noqa: F405
+    ALLOWED_HOSTS.append(RENDER_HOST)  # noqa: F405
+if ".onrender.com" not in ALLOWED_HOSTS:  # noqa: F405
+    ALLOWED_HOSTS.append(".onrender.com")  # noqa: F405
+
+for _origin in ("https://import-export4.vercel.app", "https://import-export4-5.onrender.com"):
+    if _origin not in CORS_ALLOWED_ORIGINS:  # noqa: F405
+        CORS_ALLOWED_ORIGINS.append(_origin)  # noqa: F405
+    if _origin not in CSRF_TRUSTED_ORIGINS:  # noqa: F405
+        CSRF_TRUSTED_ORIGINS.append(_origin)  # noqa: F405
+if RENDER_HOST:
+    _render_origin = f"https://{RENDER_HOST}"
+    if _render_origin not in CSRF_TRUSTED_ORIGINS:  # noqa: F405
+        CSRF_TRUSTED_ORIGINS.append(_render_origin)  # noqa: F405
+
 SECURE_SSL_REDIRECT = os.environ.get("SECURE_SSL_REDIRECT", "True").lower() == "true"
 SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "True").lower() == "true"
 CSRF_COOKIE_SECURE = os.environ.get("CSRF_COOKIE_SECURE", "True").lower() == "true"
