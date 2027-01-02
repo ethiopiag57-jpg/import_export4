@@ -6,6 +6,7 @@ import struct
 import time
 from datetime import timedelta
 from django.conf import settings
+from django.core.mail import send_mail
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.cache import cache
 from django.utils import timezone
@@ -68,6 +69,26 @@ def create_password_reset(email: str):
         token_hash=hash_token(raw_token),
         expires_at=timezone.now() + timedelta(hours=settings.PASSWORD_RESET_EXPIRY_HOURS),
     )
+    if getattr(settings, "EMAIL_HOST", ""):
+        try:
+            reset_url = f"{getattr(settings, 'FRONTEND_URL', 'https://import-export4.vercel.app')}/login?reset_token={raw_token}"
+            send_mail(
+                subject="T Docs 2.0 — Reset Your Password",
+                message=(
+                    f"Hello {user.name or user.email},\n\n"
+                    f"A password reset was requested for your T Docs 2.0 account.\n"
+                    f"Use this link to set a new password (expires in {settings.PASSWORD_RESET_EXPIRY_HOURS} hours):\n\n"
+                    f"{reset_url}\n\n"
+                    f"Reset token: {raw_token}\n\n"
+                    f"If you did not request this, you can safely ignore this email."
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[user.email],
+                fail_silently=False,
+            )
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("Failed to send password reset email")
     return raw_token
 
 
@@ -98,6 +119,25 @@ def create_invitation(company, email: str, role: str, invited_by: User):
         invited_by=invited_by,
         expires_at=timezone.now() + timedelta(hours=settings.INVITATION_EXPIRY_HOURS),
     )
+    if getattr(settings, "EMAIL_HOST", ""):
+        try:
+            invite_url = f"{getattr(settings, 'FRONTEND_URL', 'https://import-export4.vercel.app')}/login?invite_token={raw_token}"
+            send_mail(
+                subject=f"T Docs 2.0 — Invitation to join {company.name}",
+                message=(
+                    f"Hello,\n\n"
+                    f"{invited_by.name or invited_by.email} invited you to join {company.name} on T Docs 2.0 as {role.replace('_', ' ')}.\n\n"
+                    f"Accept your invitation (expires in {settings.INVITATION_EXPIRY_HOURS} hours):\n\n"
+                    f"{invite_url}\n\n"
+                    f"Invitation token: {raw_token}\n"
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[inv.email],
+                fail_silently=False,
+            )
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("Failed to send employee invitation email")
     return inv, raw_token
 
 
